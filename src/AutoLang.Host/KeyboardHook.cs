@@ -39,7 +39,13 @@ internal sealed class KeyboardHook : IDisposable
     private uint _threadId;
     private nint _kbHook, _mouseHook, _focusHook;
 
-    private bool _caps;
+    /// <summary>
+    /// Caps Lock as Windows has it now, read at each key rather than counted from the presses the hook sees: a press it
+    /// misses (on the lock screen, at a UAC prompt, in an elevated window) would leave a count inverted until restart.
+    /// Inverted matters on Hebrew, where Caps Lock types Latin capitals: Hebrew words were read as capitals and
+    /// "corrected" into them (כתבתי became F'C'H). Inside the hook callback GetKeyState gives the live toggle.
+    /// </summary>
+    private static bool CapsLock => (GetKeyState(VK_CAPITAL) & 1) != 0;
     /// <summary>Double-tap Shift state, hook thread only.</summary>
     private readonly DoubleShift _doubleShift = new();
     // Watchdog state, hook thread only (PLAN.md §7: a silently dropped hook must not leave AutoLang deaf).
@@ -73,7 +79,6 @@ internal sealed class KeyboardHook : IDisposable
     private void Loop()
     {
         _threadId = GetCurrentThreadId();
-        _caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
         Install();
         _ready.Set();
         SetTimer(0, RearmTimerId, RearmIntervalMs, 0);
@@ -196,7 +201,7 @@ internal sealed class KeyboardHook : IDisposable
         if (vk is VK_SHIFT or VK_LSHIFT or VK_RSHIFT) { ShiftKey(down, k.time); return false; }
         if (down) _doubleShift.OtherKey(); // any other key breaks a double tap
 
-        if (vk == VK_CAPITAL) { if (down) _caps = !_caps; return false; }
+        if (vk == VK_CAPITAL) return false;
         if (!down) return false;
 
         // Hotkeys (PLAN.md §3.4): Pause = undo last correction, Shift+Pause = force-convert the current run.
@@ -237,7 +242,7 @@ internal sealed class KeyboardHook : IDisposable
         bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
         Array.Clear(_state);
         if (shift) _state[VK_SHIFT] = 0x80;
-        if (_caps) _state[VK_CAPITAL] = 0x01;
+        if (CapsLock) _state[VK_CAPITAL] = 0x01;
         int rc = ToUnicodeEx(k.vkCode, k.scanCode, _state, _sb, _sb.Capacity, TOUNICODE_NO_STATE_CHANGE, hkl);
         if (rc != 1) { _controller.Reset(ResetScope.Run); return false; } // dead key, no char, or a multi-char sequence
         char c = _sb[0];
@@ -276,7 +281,7 @@ internal sealed class KeyboardHook : IDisposable
             // Nothing typed to flip. Selecting text resets what is tracked, so this is where a selection can be. The
             // reader answers later, on its own thread; the stamp makes it give up if anything happens meanwhile.
             if (convert && lang != 0 && hwnd == _focus.Status.Hwnd && !_controller.Blocked)
-                _selection.Look(new SelectionReader.Request(hwnd, lang, _controller.InputStamp, _focus.Status.Process, _caps,
+                _selection.Look(new SelectionReader.Request(hwnd, lang, _controller.InputStamp, _focus.Status.Process, CapsLock,
                     new Dictionary<ushort, nint>(_lastHkl)));
             return false;
         }
@@ -296,7 +301,7 @@ internal sealed class KeyboardHook : IDisposable
         // Shift+Enter means "newline, don't send" in WhatsApp, Teams, Outlook: the re-emitted Enter must keep it.
         bool shift = c.PressEnter && (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
         var hkl = _lastHkl.TryGetValue(c.TargetLangId, out var last) ? last : _hklOfLang(c.TargetLangId);
-        _corrector.Enqueue(new Corrector.Job(c, hwnd, hkl, _focus.Status.Process, shift, _caps));
+        _corrector.Enqueue(new Corrector.Job(c, hwnd, hkl, _focus.Status.Process, shift, CapsLock));
     }
 
     /// <summary>
