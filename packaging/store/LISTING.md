@@ -53,13 +53,10 @@ Requires keyboards for at least two different alphabets (Settings → Time & lan
 ```
 
 **What's new in this version:** leave empty for the first submission. For later ones, a short list of changes.
-The latest, for 0.6.0:
+The latest, for 0.6.1:
 
 ```
-• Select text typed in the wrong layout and tap Shift twice to convert it. Tap Shift twice again right away to put it back.
-• Tapping Shift twice now also fixes the last word after you typed past it, for example "rkuubyh?" becomes "רלוונטי?".
-• Undo keeps working after you type a space or punctuation after a fix.
-• Fixed: holding Shift to type "?" or "!" right after a Shift tap could convert the word you had just typed.
+• Fixed: correctly typed Hebrew could turn into English capital letters, because AutoLang could lose track of whether Caps Lock was on (for example after the lock screen or an administrator prompt).
 ```
 
 **Product features** (one per box):
